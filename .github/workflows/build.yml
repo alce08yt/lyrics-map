@@ -2,6 +2,11 @@ name: Costruisci Lyrics Map
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write   # serve per pubblicare la Release
+concurrency:
+  group: build
+  cancel-in-progress: true
 jobs:
   build:
     timeout-minutes: 45
@@ -37,17 +42,24 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$BUNDLE"
           mkdir -p "$GITHUB_WORKSPACE/out"
           ditto -c -k --keepParent "$BUNDLE" "$GITHUB_WORKSPACE/out/LyricsMap-macOS.zip"
-      - uses: actions/upload-artifact@v4
-        if: startsWith(matrix.os, 'macos')
-        with:
-          name: LyricsMap-macOS
-          path: out/
-          if-no-files-found: error
 
-      # --- Windows ---
-      - uses: actions/upload-artifact@v4
+      # --- Windows: zip ---
+      - name: Impacchetta (Windows)
         if: startsWith(matrix.os, 'windows')
-        with:
-          name: LyricsMap-Windows
-          path: build/LyricsMap_artefacts/Release/VST3/
-          if-no-files-found: error
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out
+          cd build/LyricsMap_artefacts/Release/VST3
+          7z a "$GITHUB_WORKSPACE/out/LyricsMap-Windows.zip" "Lyrics Map.vst3"
+
+      # --- I file vanno nella Release "ultima" (non usa lo spazio degli artifact) ---
+      - name: Pubblica nella Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          gh release view ultima >/dev/null 2>&1 || gh release create ultima --target "$GITHUB_SHA" --title "Lyrics Map - ultima versione" --notes "Scarica LyricsMap-macOS.zip (Mac Intel e Apple Silicon) o LyricsMap-Windows.zip." || true
+          gh release upload ultima out/*.zip --clobber
