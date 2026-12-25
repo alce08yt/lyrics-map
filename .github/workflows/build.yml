@@ -1,0 +1,53 @@
+name: Costruisci Lyrics Map
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            nome: Windows
+          - os: macos-15-intel
+            nome: macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configura
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ startsWith(matrix.os, 'macos') && '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' || '' }}
+      - name: Costruisci
+        run: cmake --build build --config Release --target LyricsMap_VST3 --parallel 4
+
+      # --- macOS: firma ad-hoc + zip che conserva permessi e firma ---
+      - name: Firma e impacchetta (macOS)
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          set -e
+          cd build/LyricsMap_artefacts/Release/VST3
+          BUNDLE="Lyrics Map.vst3"
+          BIN="$BUNDLE/Contents/MacOS/Lyrics Map"
+          chmod +x "$BIN"
+          lipo -info "$BIN"
+          lipo "$BIN" -verify_arch arm64 x86_64
+          xattr -cr "$BUNDLE"
+          codesign --force --deep --timestamp=none --sign - "$BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$BUNDLE"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          ditto -c -k --keepParent "$BUNDLE" "$GITHUB_WORKSPACE/out/LyricsMap-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.os, 'macos')
+        with:
+          name: LyricsMap-macOS
+          path: out/
+          if-no-files-found: error
+
+      # --- Windows ---
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.os, 'windows')
+        with:
+          name: LyricsMap-Windows
+          path: build/LyricsMap_artefacts/Release/VST3/
+          if-no-files-found: error
